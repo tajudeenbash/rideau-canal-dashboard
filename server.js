@@ -1,4 +1,4 @@
-require("dotenv").config();
+require("dotenv").config(); const { aggregateReadings } = require("./aggregations");
 
 const express = require("express");
 const fs = require("node:fs/promises");
@@ -62,7 +62,41 @@ app.get("/api/latest", async (req, res) => {
     });
   }
 });
+app.get("/api/history", async (req, res) => {
+  res.set("Cache-Control", "no-store");
 
+  try {
+    const contents = await fs.readFile(readingsFile, "utf8");
+
+    // Ignore any unfinished line while the simulator is writing.
+    const readings = contents
+      .split("\n")
+      .slice(0, -1)
+      .filter(line => line.trim())
+      .map(line => JSON.parse(line));
+
+    const now = Date.now();
+    const cutoff = now - 60 * 60 * 1000;
+
+    const windows = aggregateReadings(readings, now).filter(
+      window => Date.parse(window.windowEnd) > cutoff
+    );
+
+    res.json({
+      mode: "local",
+      dataType: "five-minute-aggregations",
+      from: new Date(cutoff).toISOString(),
+      to: new Date(now).toISOString(),
+      windows
+    });
+  } catch (error) {
+    console.error("Could not load history:", error.message);
+
+    res.status(503).json({
+      error: "Sensor history is unavailable. Check the simulator data file."
+    });
+  }
+});
 app.listen(port, () => {
   console.log(`Local server: http://localhost:${port}`);
   console.log(`Latest readings: http://localhost:${port}/api/latest`);
