@@ -60,12 +60,31 @@
     <p class="notice">
       Student simulation • Local raw readings<br>
       Status badges use assignment rules, not real skating advice.
-      Five-minute aggregation and historical charts are not connected yet.
+     Cards show raw readings. Charts show locally calculated five-minute averages.
+Azure services are not connected yet.
     </p>
 
     <button id="refresh" type="button">Refresh now</button>
     <p id="system-status" role="status">Loading sensor readings…</p>
     <section id="cards" aria-label="Sensor locations"></section>
+<section id="cards" aria-label="Sensor locations"></section>
+
+    <!-- Paste the chart section here -->
+<section aria-labelledby="history-heading">
+  <h2 id="history-heading">Last hour — five-minute averages</h2>
+  <p>Dow’s Lake: blue · Fifth Avenue: purple · NAC: orange</p>
+  <p id="history-status" role="status">Loading history…</p>
+
+  <div class="card" style="margin-bottom:20px">
+    <h3>Average ice thickness (cm)</h3>
+    <div id="ice-chart"></div>
+  </div>
+
+  <div class="card">
+    <h3>Average surface temperature (°C)</h3>
+    <div id="temperature-chart"></div>
+  </div>
+</section>
   </main>
 
   <script>
@@ -196,5 +215,6 @@
     loadReadings();
     setInterval(loadReadings, 30000);
   </script>
+<script src="/history.js"></script>
 </body>
 </html>
