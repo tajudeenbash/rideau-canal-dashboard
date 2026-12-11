@@ -13,14 +13,13 @@
       font-family: Arial, sans-serif;
     }
     main { max-width: 1100px; margin: auto; padding: 32px 20px; }
-    h1 { margin-bottom: 10px; }
     .notice, #system-status { line-height: 1.6; }
-    .notice { color: #475569; }
+    .notice, dt, .timestamp { color: #475569; }
     #cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 20px;
-      margin-top: 24px;
+      margin: 24px 0;
     }
     .card {
       background: white;
@@ -39,10 +38,9 @@
     .caution { background: #fef3c7; color: #854d0e; }
     .unsafe { background: #fee2e2; color: #991b1b; }
     .unknown { background: #e2e8f0; color: #334155; }
-    dl { margin-top: 24px; }
-    dt { color: #475569; margin-top: 14px; }
+    dt { margin-top: 14px; }
     dd { margin: 4px 0 0; font-size: 1.2rem; font-weight: bold; }
-    .timestamp { font-size: 0.85rem; color: #475569; line-height: 1.5; }
+    .timestamp { font-size: 0.85rem; line-height: 1.5; }
     button {
       padding: 10px 16px;
       border: 0;
@@ -58,33 +56,29 @@
   <main>
     <h1>Rideau Canal Monitoring</h1>
     <p class="notice">
-      Student simulation • Local raw readings<br>
+      Student simulation powered by Azure Cosmos DB.<br>
+      Cards show the latest five-minute aggregates from Stream Analytics.
       Status badges use assignment rules, not real skating advice.
-     Cards show raw readings. Charts show locally calculated five-minute averages.
-Azure services are not connected yet.
+      Data is marked stale when its window ended more than 10 minutes ago.
     </p>
 
     <button id="refresh" type="button">Refresh now</button>
-    <p id="system-status" role="status">Loading sensor readings…</p>
+    <p id="system-status" role="status">Loading aggregates...</p>
     <section id="cards" aria-label="Sensor locations"></section>
-<section id="cards" aria-label="Sensor locations"></section>
 
-    <!-- Paste the chart section here -->
-<section aria-labelledby="history-heading">
-  <h2 id="history-heading">Last hour — five-minute averages</h2>
-  <p>Dow’s Lake: blue · Fifth Avenue: purple · NAC: orange</p>
-  <p id="history-status" role="status">Loading history…</p>
-
-  <div class="card" style="margin-bottom:20px">
-    <h3>Average ice thickness (cm)</h3>
-    <div id="ice-chart"></div>
-  </div>
-
-  <div class="card">
-    <h3>Average surface temperature (°C)</h3>
-    <div id="temperature-chart"></div>
-  </div>
-</section>
+    <section aria-labelledby="history-heading">
+      <h2 id="history-heading">Last hour - five-minute averages</h2>
+      <p>Dow's Lake: blue | Fifth Avenue: purple | NAC: orange</p>
+      <p id="history-status" role="status">Loading history...</p>
+      <div class="card" style="margin-bottom:20px">
+        <h3>Average ice thickness (cm)</h3>
+        <div id="ice-chart"></div>
+      </div>
+      <div class="card">
+        <h3>Average surface temperature (&deg;C)</h3>
+        <div id="temperature-chart"></div>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -92,18 +86,6 @@ Azure services are not connected yet.
     const cards = document.querySelector("#cards");
     const systemStatus = document.querySelector("#system-status");
     const refreshButton = document.querySelector("#refresh");
-
-    function classify(reading) {
-      const ice = reading.iceThickness;
-      const temperature = reading.surfaceTemperature;
-
-      if (!Number.isFinite(ice) || !Number.isFinite(temperature)) {
-        return "Unknown";
-      }
-      if (ice >= 30 && temperature <= -2) return "Safe";
-      if (ice >= 25 && temperature <= 0) return "Caution";
-      return "Unsafe";
-    }
 
     function addText(parent, tag, text, className) {
       const element = document.createElement(tag);
@@ -113,16 +95,20 @@ Azure services are not connected yet.
       return element;
     }
 
-    function addMeasurement(list, label, value, unit) {
+    function measurement(list, label, value, unit) {
       addText(list, "dt", label);
-      addText(
-        list,
-        "dd",
-        Number.isFinite(value) ? `${value.toFixed(2)} ${unit}` : "Unavailable"
-      );
+      addText(list, "dd", Number.isFinite(value)
+        ? `${value.toFixed(2)} ${unit}` : "Unavailable");
+    }
+
+    function displayTime(value) {
+      const time = Date.parse(value);
+      return Number.isFinite(time)
+        ? new Date(time).toLocaleString() : "Unknown";
     }
 
     async function loadReadings() {
+      if (refreshButton.disabled) return;
       refreshButton.disabled = true;
 
       try {
@@ -130,82 +116,77 @@ Azure services are not connected yet.
           cache: "no-store",
           signal: AbortSignal.timeout(10000)
         });
-
-        if (!response.ok) throw new Error("Sensor API unavailable");
+        if (!response.ok) throw new Error("API unavailable");
 
         const data = await response.json();
-        if (!Array.isArray(data.locations)) {
-          throw new Error("Unexpected sensor response");
+        if (data.mode !== "cosmos" || !Array.isArray(data.locations)) {
+          throw new Error("Unexpected response");
         }
 
         cards.replaceChildren();
         let freshCount = 0;
 
         for (const location of locations) {
-          const reading = data.locations.find(
-            item => item.location === location
-          );
-
+          const row = data.locations.find(item => item.location === location);
           const card = document.createElement("article");
           card.className = "card";
           addText(card, "h2", location);
 
-          if (!reading) {
-            addText(card, "p", "No readings available.", "unknown");
+          if (!row) {
+            addText(card, "p", "No aggregates available.", "unknown");
             cards.appendChild(card);
             continue;
           }
 
-          const timestamp = Date.parse(reading.timestamp);
-          const age = Date.now() - timestamp;
-          const fresh = Number.isFinite(timestamp) &&
-                        age >= -30000 && age <= 60000;
-
+          const end = Date.parse(row.windowEnd);
+          const age = Date.now() - end;
+          const fresh = Number.isFinite(end) &&
+            age >= -30000 && age <= 10 * 60 * 1000;
           if (fresh) freshCount++;
 
-          const status = classify(reading);
-          addText(
-            card,
-            "span",
-            `${status} — recorded reading`,
-            `badge ${status.toLowerCase()}`
-          );
+          const recordedStatus = ["Safe", "Caution", "Unsafe"]
+            .includes(row.safetyStatus) ? row.safetyStatus : "Unknown";
 
-          const measurements = document.createElement("dl");
-          addMeasurement(measurements, "Ice thickness",
-                         reading.iceThickness, "cm");
-          addMeasurement(measurements, "Surface temperature",
-                         reading.surfaceTemperature, "°C");
-          addMeasurement(measurements, "Snow accumulation",
-                         reading.snowAccumulation, "cm");
-          addMeasurement(measurements, "External temperature",
-                         reading.externalTemperature, "°C");
-          card.appendChild(measurements);
+          addText(card, "span",
+            fresh ? recordedStatus : "Stale data",
+            `badge ${fresh ? recordedStatus.toLowerCase() : "unknown"}`);
 
-          const timeLabel = Number.isFinite(timestamp)
-            ? new Date(timestamp).toLocaleString()
-            : "Unknown timestamp";
+          if (!fresh) {
+            addText(card, "p",
+              `Last recorded classification: ${recordedStatus}`,
+              "timestamp");
+          }
 
-          addText(card, "p", `Recorded: ${timeLabel}`, "timestamp");
-          addText(
-            card,
-            "p",
-            fresh ? "Recent reading" : "Old or invalid timestamp — not live",
-            "timestamp"
-          );
+          const list = document.createElement("dl");
+          measurement(list, "Average ice thickness", row.avgIceThickness, "cm");
+          measurement(list, "Average surface temperature",
+            row.avgSurfaceTemperature, "\u00b0C");
+          measurement(list, "Maximum snow accumulation",
+            row.maxSnowAccumulation, "cm");
+          measurement(list, "Average external temperature",
+            row.avgExternalTemperature, "\u00b0C");
+          addText(list, "dt", "Readings in window");
+          addText(list, "dd", String(row.readingCount ?? "Unavailable"));
+          card.appendChild(list);
 
+          addText(card, "p",
+            `Window start: ${displayTime(row.windowStart)}`, "timestamp");
+          addText(card, "p",
+            `Window end: ${displayTime(row.windowEnd)}`, "timestamp");
+          addText(card, "p",
+            fresh ? "Recent aggregate" : "Historical data - not live",
+            "timestamp");
           cards.appendChild(card);
         }
 
         systemStatus.textContent =
-          `Local API connected • ${freshCount}/3 locations have recent data. ` +
+          `Cosmos DB connected. ${freshCount}/3 locations have recent data. ` +
           `Checked ${new Date().toLocaleTimeString()}. ` +
           "Auto-refresh: 30 seconds.";
       } catch (error) {
         cards.replaceChildren();
         systemStatus.textContent =
-          "Unable to load readings. Check that the Node server is running " +
-          "and the simulator data file exists.";
+          "Data unavailable. Check the dashboard server and Cosmos DB connection.";
       } finally {
         refreshButton.disabled = false;
       }
@@ -215,6 +196,6 @@ Azure services are not connected yet.
     loadReadings();
     setInterval(loadReadings, 30000);
   </script>
-<script src="/history.js"></script>
+  <script src="/history.js"></script>
 </body>
 </html>

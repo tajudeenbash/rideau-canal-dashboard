@@ -160,7 +160,7 @@
 
       status.textContent =
         `${data.windows.length} location-window results. ` +
-        "Local calculations; completed windows only. " +
+        "Azure Stream Analytics aggregates from Cosmos DB. " +
         "Times shown in your local timezone. Refreshes every 30 seconds.";
     } catch (error) {
       status.textContent =
