@@ -1,13 +1,14 @@
+// Load environment variables from local configuration.
 require("dotenv").config();
 
 const express = require("express");
 const path = require("node:path");
 const { CosmosClient } = require("@azure/cosmos");
-
+// Initialize the Express web application.
 const app = express();
 const port = process.env.PORT || 3000;
 const locations = ["Dow's Lake", "Fifth Avenue", "NAC"];
-
+// Validate required Cosmos DB configuration settings.
 for (const name of [
   "COSMOS_ENDPOINT",
   "COSMOS_KEY",
@@ -18,16 +19,16 @@ for (const name of [
     throw new Error(`Missing required setting: ${name}`);
   }
 }
-
+// Initialize the Azure Cosmos DB client.
 const client = new CosmosClient({
   endpoint: process.env.COSMOS_ENDPOINT,
   key: process.env.COSMOS_KEY
 });
-
+// Connect to the sensor aggregation container.
 const container = client
   .database(process.env.COSMOS_DATABASE)
   .container(process.env.COSMOS_CONTAINER);
-
+// Define the sensor aggregation fields returned by queries.
 const fields = `
   c.id, c.location, c.timestamp, c.windowStart, c.windowEnd,
   c.avgIceThickness, c.minIceThickness, c.maxIceThickness,
@@ -36,14 +37,14 @@ const fields = `
   c.maxSnowAccumulation, c.avgExternalTemperature,
   c.readingCount, c.safetyStatus
 `;
-
+// Serve dashboard HTML, CSS and JavaScript files.
 app.use(express.static(path.join(__dirname, "public")));
-
+// Disable API response caching to ensure fresh data.
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
-
+// Provide an application health endpoint.
 app.get("/api/health", (req, res) => {
   res.json({
     status: "ok",
@@ -51,7 +52,7 @@ app.get("/api/health", (req, res) => {
     databaseConnection: "Checked when data is requested"
   });
 });
-
+// Retrieve the latest aggregation for each monitoring location.
 app.get("/api/latest", async (req, res) => {
   try {
     const results = await Promise.all(
@@ -88,7 +89,7 @@ app.get("/api/latest", async (req, res) => {
     });
   }
 });
-
+// Retrieve historical aggregations from the last hour.
 app.get("/api/history", async (req, res) => {
   try {
     const now = Date.now();
@@ -108,7 +109,7 @@ app.get("/api/history", async (req, res) => {
         }
       ]
     }).fetchAll();
-
+// Filter records by valid location and timestamp.
     const windows = resources.filter(row => {
       const end = Date.parse(row.windowEnd);
 
@@ -133,7 +134,7 @@ app.get("/api/history", async (req, res) => {
     });
   }
 });
-
+// Start the Express web server.
 app.listen(port, () => {
   console.log(`Dashboard: http://localhost:${port}`);
   console.log("Data source: Azure Cosmos DB");
